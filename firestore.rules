@@ -4,7 +4,6 @@ service cloud.firestore {
     function signedIn() { return request.auth != null; }
     function isTeacher() { return signedIn() && exists(/databases/$(database)/documents/teachers/$(request.auth.uid)); }
     function isAdmin() { return isTeacher() && get(/databases/$(database)/documents/teachers/$(request.auth.uid)).data.admin == true; }
-    function mine(d) { return d.tid == request.auth.uid; }
 
     match /meta/{doc} {
       allow get: if true;
@@ -12,11 +11,11 @@ service cloud.firestore {
     }
     match /teachers/{uid} {
       allow read: if true;
-      allow create: if signedIn() && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['name','email','admin','createdAt'])
+      allow create: if signedIn() && request.resource.data.keys().hasOnly(['name','email','admin','createdAt'])
         && request.resource.data.name is string && request.resource.data.name.size() > 1
-        && (request.resource.data.admin == false
-            || getAfter(/databases/$(database)/documents/meta/admin).data.uid == uid);
+        && ((request.auth.uid == uid && request.resource.data.admin == true
+              && getAfter(/databases/$(database)/documents/meta/admin).data.uid == uid)
+            || (isAdmin() && uid != request.auth.uid && request.resource.data.admin == false));
       allow update: if signedIn() && request.auth.uid == uid
         && request.resource.data.admin == resource.data.admin
         && request.resource.data.email == resource.data.email;
@@ -24,16 +23,16 @@ service cloud.firestore {
     }
     match /settings/{uid} { allow read, write: if signedIn() && request.auth.uid == uid; }
     match /students/{id} {
-      allow read, delete: if isTeacher() && mine(resource.data);
-      allow create: if isTeacher() && mine(request.resource.data);
-      allow update: if isTeacher() && mine(resource.data) && mine(request.resource.data);
+      allow read, delete: if isTeacher();
+      allow create: if isTeacher();
+      allow update: if isTeacher();
     }
     match /portal/{key} {
       allow get: if true;
       allow list: if false;
-      allow create: if isTeacher() && mine(request.resource.data);
-      allow update: if isTeacher() && mine(resource.data) && mine(request.resource.data);
-      allow delete: if isTeacher() && mine(resource.data);
+      allow create: if isTeacher();
+      allow update: if isTeacher();
+      allow delete: if isTeacher();
     }
     match /logins/{key} {
       allow get: if true;
@@ -41,15 +40,14 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if true;
       allow create: if (isTeacher()
-          && request.resource.data.keys().hasOnly(['pid','ver','at'])
-          && getAfter(/databases/$(database)/documents/portal/$(request.resource.data.pid)).data.tid == request.auth.uid)
+          && request.resource.data.keys().hasOnly(['pid','ver','at']))
         || (request.resource.data.keys().hasOnly(['pid','ver','from','at'])
           && request.resource.data.from is string
           && get(/databases/$(database)/documents/logins/$(request.resource.data.from)).data.pid == request.resource.data.pid
           && get(/databases/$(database)/documents/logins/$(request.resource.data.from)).data.ver == request.resource.data.ver);
     }
     match /acks/{id} {
-      allow read, delete: if isTeacher() && mine(resource.data);
+      allow read, delete: if isTeacher();
       allow update: if false;
       allow create: if request.resource.data.keys().hasOnly(['key','sid','tid','name','role','seen','at'])
         && request.resource.data.key is string
